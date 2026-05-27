@@ -1,0 +1,35 @@
+marketplace
+
+instance URL
+https://dev356001.service-now.com/login.do?user_name=admin&sys_action=sysverb_login&user_password=by7jH-%3DFLcE2
+
+username
+admin
+
+password
+by7jH-=FLcE2
+
+
+client id
+812c8f71e6504306a154e204c21b4668
+
+client secret
+p`L7Y|0A&L`nh-o7#{{K4kI:wy2:Vpr`
+
+
+backend
+python -m uvicorn catalog_api.main:app --reload --port 8000
+
+
+requests table
+https://dev356001.service-now.com/sc_request_list.do
+
+  {
+    "catalog_item_sys_id": "186d917a6fab7980575967ddbb3ee4f2",
+    "variables": {
+      "new_email": "test@moodys.com"
+    },
+    "quantity": 1
+  }
+
+API endpoints- http://localhost:8000/docs

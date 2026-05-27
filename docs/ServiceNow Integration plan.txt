@@ -1,0 +1,68 @@
+ServiceNow Integration
+
+Goal: Replace the basic-auth ServiceNow skeleton with a working OAuth integration that can submit AI Agent and New
+   Software catalog requests, and read back RITM status.
+  ---
+
+Assumptions & Risks
+
+  - `servicenow_client_id` and `servicenow_client_secret` will be provided in `.env`; the existing
+  `servicenow_user`/`servicenow_password` keys will be removed.
+  - Token expiry is 30 min per the analysis doc; we cache in-process with a 60s safety buffer.
+  - `reference` fields (e.g. `previousNewSoftwareORRiskAssessment`, `vendorNameText`) accept a display-value string on
+  non-prod — confirmed in analysis doc. If prod rejects strings, these will need sys_id lookups.
+  - Submission returns a RITM number; the caller is responsible for storing `ritm_number` + `ritm_sys_id` in MongoDB
+  - Old `POST /v1/servicenow/ticket` endpoint is placeholder-only — safe to remove.
+
+  ---
+
+Checklist
+
+ 1 — Config
+  -`api/core/config.py`: remove `servicenow_user`, `servicenow_password`; add `servicenow_client_id`,
+  `servicenow_client_secret`
+
+ 2 — OAuth token management (`service.py`)
+  -Add `_fetch_token()` — POST to `oauth_token.do` with `client_credentials` grant
+  -Add in-process token cache: store token string + expiry datetime
+  -Add `_get_token()` — returns cached token, refreshes if < 60s from expiry
+  -All outbound requests use `Authorization: Bearer {token}` header (no more `auth=` tuple)
+  -`is_configured` checks `client_id` + `client_secret` (not user/password)
+
+ 3 — Schemas (`schemas.py`)
+  -`AIAgentSubmission` — required + optional fields per analysis doc subset
+  -`NewSoftwareSubmission` — required + optional fields per analysis doc subset
+  -`RITMStatus` — response model: ritm_number, ritm_sys_id, req_number, status, snow_state, snow_approval,
+  snow_stage, submitted_at, due_date, last_synced, snow_url
+  -Remove old `TicketRequest`
+
+ 4 — Submission methods (`service.py`)
+  -`submit_ai_agent(payload)` → POST `order_now` to AI Agent sys_id
+  -`submit_new_software(payload)` → POST `order_now` to New Software sys_id
+  -Both return `{success, ritm_number, ritm_sys_id, req_number, snow_url, mock}`
+  -Mock fallback when not configured (same pattern as old `create_ticket`)
+
+ 5 — Status method (`service.py`)
+  -`get_request_status(ritm_number)` → GET `sc_req_item?sysparm_query=number={ritm_number}`
+  -Map `state + approval` → human status: `pending_approval`, `in_progress`, `completed`, `rejected`, `cancelled`
+  -Return `RITMStatus`-shaped dict
+
+ 6 — Router (`router.py`)
+  -`POST /servicenow/submit/ai-agent`
+  -`POST /servicenow/submit/new-software`
+  -`GET /servicenow/request/{ritm_number}/status`
+  -Remove old `POST /servicenow/ticket`
+
+ 7 — Verification
+  -`api/main.py` already imports servicenow router — no changes needed
+  -Run existing tests: `python -m pytest tests/ -k servicenow`
+  -Smoke-test OAuth: confirm token fetch succeeds against `moodysdev.service-now.com`
+  -Smoke-test submission: POST to `/v1/servicenow/submit/ai-agent` with minimal required fields
+  -Smoke-test status: GET `/v1/servicenow/request/{ritm_number}/status` for the returned RITM
+
+Ticket number	covers	Assigned to?
+6963- Configure backend auth	Steps 1 + 2 (config + OAuth) + field documentation	
+7089- Develop webform modules	Steps 3 + 4 + 5 + 6 (schemas, submission, status, router)	
+6899- Unit + E2E tests	Step 7 expanded (formal test suite, not just smoke tests)	
+
+
